@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     github_webhook_secret: str = ""
     webhook_host: str = "0.0.0.0"
     webhook_port: int = 8000
+    redis_url: str = "redis://localhost:6379/0"
     review_forks: bool = False
     max_webhook_backlog: int = 8
 

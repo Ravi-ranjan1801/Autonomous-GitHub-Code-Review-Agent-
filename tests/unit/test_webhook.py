@@ -1,17 +1,25 @@
 import hashlib
 import hmac
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+from entrypoints import webhook
 from entrypoints.webhook import REVIEW_TRIGGER_ACTIONS, _verify_signature, app
 
 
 @pytest.fixture
-def client() -> TestClient:
-    return TestClient(app, raise_server_exceptions=False)
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    redis_pool = MagicMock()
+    redis_pool.enqueue_job = AsyncMock(return_value=MagicMock())
+    redis_pool.close = MagicMock()
+    monkeypatch.setattr(webhook, "create_pool", AsyncMock(return_value=redis_pool))
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        test_client.redis_pool = redis_pool
+        yield test_client
+    redis_pool.close.assert_called_once()
 
 
 def _make_signature(secret: str, body: bytes) -> str:
@@ -59,7 +67,7 @@ class TestWebhookEndpoint:
         payload: dict,
         *,
         event: str = "pull_request",
-        secret: str = "",
+        secret: str = "test-secret",
         bad_sig: bool = False,
     ):
         body = json.dumps(payload).encode()
@@ -71,7 +79,7 @@ class TestWebhookEndpoint:
 
     @patch("entrypoints.webhook.settings")
     def test_non_pr_event_ignored(self, mock_settings: MagicMock, client: TestClient) -> None:
-        mock_settings.github_webhook_secret = ""
+        mock_settings.github_webhook_secret = "test-secret"
         mock_settings.log_level = "INFO"
         resp = self._post(client, {"action": "created"}, event="push")
         assert resp.status_code == 200
@@ -80,7 +88,7 @@ class TestWebhookEndpoint:
 
     @patch("entrypoints.webhook.settings")
     def test_pr_non_trigger_action_ignored(self, mock_settings: MagicMock, client: TestClient) -> None:
-        mock_settings.github_webhook_secret = ""
+        mock_settings.github_webhook_secret = "test-secret"
         mock_settings.log_level = "INFO"
         payload = {
             "action": "closed",
@@ -103,11 +111,8 @@ class TestWebhookEndpoint:
         resp = self._post(client, payload, secret="real-secret", bad_sig=True)
         assert resp.status_code == 401
 
-    @patch("entrypoints.webhook._process_review")
     @patch("entrypoints.webhook.settings")
-    def test_valid_signature_accepted(
-        self, mock_settings: MagicMock, mock_process: MagicMock, client: TestClient
-    ) -> None:
+    def test_valid_signature_accepted(self, mock_settings: MagicMock, client: TestClient) -> None:
         secret = "correct-secret"
         mock_settings.github_webhook_secret = secret
         mock_settings.log_level = "INFO"
@@ -117,15 +122,12 @@ class TestWebhookEndpoint:
             "repository": {"name": "my-repo", "owner": {"login": "my-org"}},
         }
         resp = self._post(client, payload, secret=secret)
-        assert resp.status_code == 200
+        assert resp.status_code == 202
         assert resp.json()["status"] == "accepted"
 
-    @patch("entrypoints.webhook._process_review")
     @patch("entrypoints.webhook.settings")
-    def test_trigger_actions_accepted(
-        self, mock_settings: MagicMock, mock_process: MagicMock, client: TestClient
-    ) -> None:
-        mock_settings.github_webhook_secret = ""
+    def test_trigger_actions_accepted(self, mock_settings: MagicMock, client: TestClient) -> None:
+        mock_settings.github_webhook_secret = "test-secret"
         mock_settings.log_level = "INFO"
         for action in REVIEW_TRIGGER_ACTIONS:
             payload = {
@@ -134,15 +136,12 @@ class TestWebhookEndpoint:
                 "repository": {"name": "r", "owner": {"login": "o"}},
             }
             resp = self._post(client, payload)
-            assert resp.status_code == 200, f"action={action} should be accepted"
+            assert resp.status_code == 202, f"action={action} should be accepted"
             assert resp.json()["status"] == "accepted", f"action={action}"
 
-    @patch("entrypoints.webhook._process_review")
     @patch("entrypoints.webhook.settings")
-    def test_accepted_response_contains_repo_and_pr(
-        self, mock_settings: MagicMock, mock_process: MagicMock, client: TestClient
-    ) -> None:
-        mock_settings.github_webhook_secret = ""
+    def test_accepted_response_contains_repo_and_pr(self, mock_settings: MagicMock, client: TestClient) -> None:
+        mock_settings.github_webhook_secret = "test-secret"
         mock_settings.log_level = "INFO"
         payload = {
             "action": "opened",
@@ -153,3 +152,34 @@ class TestWebhookEndpoint:
         data = resp.json()
         assert data["pr"] == 42
         assert "acme/cool-repo" in data["repo"]
+        client.redis_pool.enqueue_job.assert_awaited_once_with(
+            "run_review_job",
+            "cool-repo",
+            "acme",
+            42,
+            None,
+            _job_id="review:acme/cool-repo#42",
+        )
+
+    @patch("entrypoints.webhook.settings")
+    def test_queue_failure_returns_503(self, mock_settings: MagicMock, client: TestClient) -> None:
+        mock_settings.github_webhook_secret = "test-secret"
+        mock_settings.log_level = "INFO"
+        client.redis_pool.enqueue_job.side_effect = RuntimeError("Redis unavailable")
+
+        payload = {
+            "action": "opened",
+            "pull_request": {"number": 7},
+            "repository": {"name": "my-repo", "owner": {"login": "my-org"}},
+        }
+
+        response = self._post(client, payload)
+
+        assert response.status_code == 503
+
+    @patch("entrypoints.webhook.settings")
+    def test_missing_secret_fails_closed(self, mock_settings: MagicMock, client: TestClient) -> None:
+        mock_settings.github_webhook_secret = ""
+        mock_settings.log_level = "INFO"
+        response = self._post(client, {"action": "opened"})
+        assert response.status_code == 500

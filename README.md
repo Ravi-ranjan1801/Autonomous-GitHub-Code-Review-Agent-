@@ -49,7 +49,7 @@ LITELLM_API_BASE=http://your-litellm-proxy:4000/
 GITHUB_TOKEN=ghp_your_github_token
 ```
 
-Docker Compose starts PostgreSQL with pgvector for RAG. Set a strong `POSTGRES_PASSWORD` in `.env`; configure the LiteLLM-compatible endpoint to serve the `text-embedding-3-small` model, or override `RAG_EMBEDDING_API_KEY`, `RAG_EMBEDDING_BASE_URL`, and `RAG_EMBEDDING_MODEL`. If RAG settings are not configured, the existing tree-selected context is still used.
+Docker Compose starts PostgreSQL with pgvector for RAG and Redis for the asynchronous webhook queue. The FastAPI webhook verifies GitHub's HMAC signature and returns `202 Accepted` after queueing supported pull request events; the separate ARQ worker executes the review. Set a strong `POSTGRES_PASSWORD` in `.env`; configure the LiteLLM-compatible endpoint to serve the `text-embedding-3-small` model, or override `RAG_EMBEDDING_API_KEY`, `RAG_EMBEDDING_BASE_URL`, and `RAG_EMBEDDING_MODEL`. If RAG settings are not configured, the existing tree-selected context is still used.
 
 **Optional:**
 

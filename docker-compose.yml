@@ -4,6 +4,8 @@ services:
     depends_on:
       rag-db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
       - "${WEBHOOK_PORT:-8000}:8000"
     env_file:
@@ -18,6 +20,7 @@ services:
       - RAG_EMBEDDING_API_KEY=${RAG_EMBEDDING_API_KEY:-}
       - RAG_EMBEDDING_BASE_URL=${RAG_EMBEDDING_BASE_URL:-}
       - RAG_EMBEDDING_MODEL=${RAG_EMBEDDING_MODEL:-text-embedding-3-small}
+      - REDIS_URL=redis://redis:6379/0
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
@@ -31,6 +34,27 @@ services:
           memory: 512M
         reservations:
           memory: 128M
+
+  worker:
+    build: .
+    command: ["arq", "worker.WorkerSettings"]
+    depends_on:
+      rag-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    volumes:
+      - ${GITHUB_APP_PRIVATE_KEY}:/app/private-key.pem:ro
+    environment:
+      - GITHUB_APP_PRIVATE_KEY=/app/private-key.pem
+      - REDIS_URL=redis://redis:6379/0
+      - RAG_DATABASE_URL=postgresql://${POSTGRES_USER:-pr_review}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@rag-db:5432/${POSTGRES_DB:-pr_review}
+      - RAG_EMBEDDING_API_KEY=${RAG_EMBEDDING_API_KEY:-}
+      - RAG_EMBEDDING_BASE_URL=${RAG_EMBEDDING_BASE_URL:-}
+      - RAG_EMBEDDING_MODEL=${RAG_EMBEDDING_MODEL:-text-embedding-3-small}
+    restart: unless-stopped
 
   rag-db:
     image: pgvector/pgvector:pg16
@@ -47,5 +71,18 @@ services:
       retries: 10
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
   rag-data:
+  redis-data:
