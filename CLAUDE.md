@@ -20,7 +20,7 @@ AI-powered GitHub PR reviewer using LangGraph Map-Reduce (fan-out/fan-in). Recei
 | Agents | `src/agents/` | Pure LLM logic — plain args in/out, no LangGraph |
 | Nodes | `src/nodes/` | LangGraph state ↔ agent bridge — return `dict` |
 | Graph | `src/graph/builder.py` | Orchestration, `Send` fan-out, all edges |
-| Services | `src/services/` | `GitHubService`, `GitHubAppService`, dependency resolvers |
+| Services | `src/services/` | `GitHubService`, `GitHubAppService`, RAG, dependency resolvers |
 
 ## Graph Workflow (in order)
 
@@ -31,7 +31,7 @@ START
   → fetch_tree_node       # GitHub Trees API → repo_tree (fetched once, shared to all parallel branches)
   → [_map_files_to_review]  # fan-out: Send per file (skips doc files + trivial diffs)
       → review_single_file [subgraph per file, parallel]:
-          → context_node  # LLM picks relevant files from repo_tree, fetches content → dependency_context
+          → context_node  # LLM picks relevant files; Hybrid RAG adds matching Markdown docs → dependency_context
           → review_node   # run_review() → appends JSON to file_reviews
   → synthesis_node        # cross-file analysis using all file_reviews → synthesis_reviews
   → aggregate_node        # joins file_reviews + synthesis_reviews → final_comment
@@ -60,6 +60,8 @@ class SingleFileState:
 ## Context Selection (replaces old dependency resolver)
 
 `fetch_tree_node` fetches the full repo file tree once via GitHub Trees API. Each `context_node` runs `run_context_selector()` — a lightweight LLM call that picks up to 8 relevant files from the tree for that specific diff. Content is fetched and formatted as `dependency_context`.
+
+When `RAG_DATABASE_URL` and an embedding API key are configured, `fetch_tree_node` indexes `README.md`, `CLAUDE.md`, and Markdown files under `docs/` once at the PR head SHA. `RAGService` chunks documents, stores embeddings and PostgreSQL full-text vectors in pgvector, and `context_node` adds top-5 reciprocal-rank-fused results for each changed file. Embeddings use the LiteLLM-compatible endpoint by default; `RAG_EMBEDDING_API_KEY`, `RAG_EMBEDDING_BASE_URL`, and `RAG_EMBEDDING_MODEL` can override it. RAG failures are logged and do not suppress tree-selected context.
 
 ## Synthesis Node
 
@@ -92,6 +94,7 @@ dependency/
 |---|---|---|
 | `GitHubService` | `github.py` | PAT token |
 | `GitHubAppService` | `github_app.py` | GitHub App JWT + installation token |
+| `RAGService` | `rag_service.py` | PostgreSQL/pgvector + OpenAI-compatible embeddings |
 
 Key `GitHubService` methods: `fetch_diff`, `fetch_file_content`, `fetch_repo_tree`, `fetch_pr_head_sha`, `create_inline_comment`, `create_pr_review`, `post_pr_comment`
 

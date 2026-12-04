@@ -11,6 +11,7 @@ persona → fetch_sha → fetch_tree → [parallel per file: context → review]
 - **`persona`** — generates a repo-specific reviewer persona
 - **`fetch_tree`** — fetches the full repo file tree once (GitHub Trees API)
 - **`context`** — LLM picks up to 8 relevant files from the tree per file diff
+- **Hybrid RAG** — retrieves top-5 repository Markdown chunks using pgvector and PostgreSQL full-text search
 - **`review`** — reviews each file with dependency context
 - **`synthesis`** — finds cross-file issues invisible to per-file reviewers
 - **`post`** — posts inline comments on exact diff lines
@@ -47,6 +48,8 @@ LITELLM_API_KEY=your-litellm-api-key
 LITELLM_API_BASE=http://your-litellm-proxy:4000/
 GITHUB_TOKEN=ghp_your_github_token
 ```
+
+Docker Compose starts PostgreSQL with pgvector for RAG. Set a strong `POSTGRES_PASSWORD` in `.env`; configure the LiteLLM-compatible endpoint to serve the `text-embedding-3-small` model, or override `RAG_EMBEDDING_API_KEY`, `RAG_EMBEDDING_BASE_URL`, and `RAG_EMBEDDING_MODEL`. If RAG settings are not configured, the existing tree-selected context is still used.
 
 **Optional:**
 

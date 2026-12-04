@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     # LLM Providers
     litellm_api_key: str = ""
     litellm_api_base: str = ""
+    rag_database_url: str = ""
+    rag_embedding_api_key: str = ""
+    rag_embedding_base_url: str = ""
+    rag_embedding_model: str = "text-embedding-3-small"
     openrouter_api_key: str = ""
     azure_api_key: str = ""
 

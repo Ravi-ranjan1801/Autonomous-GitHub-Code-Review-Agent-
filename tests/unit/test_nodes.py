@@ -3,10 +3,13 @@ from unittest.mock import MagicMock, patch
 
 from agents.review import FileReviewOutput, ReviewItem
 from nodes.aggregate_node import aggregate_node
+from nodes.context_node import context_node
 from nodes.dependency_node import dependency_node
 from nodes.error_node import error_node
+from nodes.fetch_tree_node import fetch_tree_node
 from nodes.persona_node import persona_node
 from nodes.review_node import review_node
+from services.rag_service import RetrievedChunk
 from state.models import PRReviewState, SingleFileState
 
 
@@ -104,6 +107,116 @@ class TestDependencyNode:
         dependency_node(state)
         call_args = mock_run_dep.call_args
         assert call_args.kwargs.get("head_sha") == "deadbeef" or "deadbeef" in str(call_args)
+
+
+class TestContextNode:
+    @patch("nodes.context_node.RAGService")
+    @patch("nodes.context_node.run_context_selector")
+    @patch("nodes.context_node.GitHubService")
+    def test_context_node_combines_tree_and_rag_context(
+        self,
+        mock_github_cls: MagicMock,
+        mock_selector: MagicMock,
+        mock_rag_cls: MagicMock,
+    ) -> None:
+        mock_selector.return_value = ["src/utils.py"]
+        mock_github = mock_github_cls.return_value
+        file_contents = {
+            "src/utils.py": "def helper(): pass",
+            "README.md": "# Project guide",
+            "CLAUDE.md": "# Review instructions",
+            "docs/guide.md": "# Design details",
+        }
+        mock_github.fetch_file_content.side_effect = lambda _repo_name, path, **_kwargs: file_contents[path]
+        rag = mock_rag_cls.return_value
+        rag.enabled = True
+        rag.search.return_value = [RetrievedChunk(path="docs/guide.md", content="# Relevant section", score=0.03)]
+        state = _make_single_file_state(repo_tree=["README.md", "CLAUDE.md", "docs/guide.md", "src/utils.py"])
+
+        result = context_node(state)
+
+        assert "def helper(): pass" in result["dependency_context"]
+        assert "Relevant repository documentation" in result["dependency_context"]
+        assert "docs/guide.md" in result["dependency_context"]
+        rag.search.assert_called_once()
+
+    @patch("nodes.context_node.RAGService")
+    @patch("nodes.context_node.run_context_selector")
+    @patch("nodes.context_node.GitHubService")
+    def test_context_node_keeps_tree_context_when_rag_is_disabled(
+        self,
+        mock_github_cls: MagicMock,
+        mock_selector: MagicMock,
+        mock_rag_cls: MagicMock,
+    ) -> None:
+        mock_selector.return_value = ["src/utils.py"]
+        mock_github_cls.return_value.fetch_file_content.return_value = "def helper(): pass"
+        mock_rag_cls.return_value.enabled = False
+
+        result = context_node(_make_single_file_state(repo_tree=["src/utils.py"]))
+
+        assert "def helper(): pass" in result["dependency_context"]
+        mock_rag_cls.return_value.search.assert_not_called()
+
+
+class TestFetchTreeNode:
+    @patch("nodes.fetch_tree_node.RAGService")
+    @patch("nodes.fetch_tree_node.GitHubService")
+    def test_fetch_tree_node_indexes_only_supported_markdown(
+        self, mock_github_cls: MagicMock, mock_rag_cls: MagicMock
+    ) -> None:
+        mock_github = mock_github_cls.return_value
+        mock_github.fetch_repo_tree.return_value = [
+            "README.md",
+            "CLAUDE.md",
+            "docs/guide.md",
+            "src/README.md",
+            "docs/guide.rst",
+        ]
+        mock_github.fetch_file_content.side_effect = lambda _repo, path, **_kwargs: {
+            "README.md": "# Project guide",
+            "CLAUDE.md": "# Review instructions",
+            "docs/guide.md": "# Design details",
+        }[path]
+        rag = mock_rag_cls.return_value
+        rag.enabled = True
+        state = PRReviewState(
+            pr_id="1",
+            owner="owner",
+            repo_name="repo",
+            head_sha="abc123",
+            pr_files=[],
+        )
+
+        result = fetch_tree_node(state)
+
+        assert result["repo_tree"] == mock_github.fetch_repo_tree.return_value
+        rag.index_documents.assert_called_once_with(
+            "owner/repo",
+            "abc123",
+            {
+                "README.md": "# Project guide",
+                "CLAUDE.md": "# Review instructions",
+                "docs/guide.md": "# Design details",
+            },
+        )
+
+    @patch("nodes.fetch_tree_node.RAGService")
+    @patch("nodes.fetch_tree_node.GitHubService")
+    def test_fetch_tree_node_returns_tree_when_rag_indexing_fails(
+        self, mock_github_cls: MagicMock, mock_rag_cls: MagicMock
+    ) -> None:
+        mock_github = mock_github_cls.return_value
+        mock_github.fetch_repo_tree.return_value = ["README.md"]
+        mock_github.fetch_file_content.return_value = "# Project guide"
+        mock_rag = mock_rag_cls.return_value
+        mock_rag.enabled = True
+        mock_rag.index_documents.side_effect = RuntimeError("database unavailable")
+        state = PRReviewState(pr_id="1", owner="owner", repo_name="repo", head_sha="abc123", pr_files=[])
+
+        result = fetch_tree_node(state)
+
+        assert result["repo_tree"] == ["README.md"]
 
 
 class TestReviewNode:
