@@ -37,7 +37,9 @@ class TestPersonaAgent:
 
     @patch("agents.persona.GitHubService")
     @patch("agents.persona.LLMFactory")
-    def test_run_persona_includes_project_context_in_prompt(self, mock_factory: MagicMock, mock_github_cls: MagicMock) -> None:
+    def test_run_persona_includes_project_context_in_prompt(
+        self, mock_factory: MagicMock, mock_github_cls: MagicMock
+    ) -> None:
         mock_llm = MagicMock()
         mock_llm.chat.return_value = "ROS2-focused reviewer"
         mock_factory.create.return_value = mock_llm
