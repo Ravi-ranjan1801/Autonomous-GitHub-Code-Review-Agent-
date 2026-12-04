@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError, field_validator
 
 from prompts.review import REVIEW_PROMPT_TEMPLATE
+from providers.content import extract_text_content
 from providers.factory import LLMFactory
 from providers.models import LiteLLMModel
 
@@ -54,9 +55,9 @@ class FileReviewOutput(BaseModel):
         return "\n".join(lines)
 
 
-def _parse_response(content: str, filename: str) -> FileReviewOutput:
+def _parse_response(content: str | list[object], filename: str) -> FileReviewOutput:
     """Parse and validate the LLM JSON response into FileReviewOutput."""
-    text = content.strip()
+    text = extract_text_content(content).strip()
     if text.startswith("```"):
         lines = text.splitlines()
         text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
@@ -92,12 +93,13 @@ def run_review(
         return _parse_response(response, filename)
     except (json.JSONDecodeError, ValidationError, KeyError) as exc:
         logger.warning("Failed to parse review response for %s: %s", filename, exc)
+        response_text = extract_text_content(response)
         return FileReviewOutput(
             filename=filename,
             reviews=[
                 ReviewItem(
                     title="Review output parse error",
-                    detail=f"The model returned an unexpected format. Raw: {response[:500]}",
+                    detail=f"The model returned an unexpected format. Raw: {response_text[:500]}",
                     existing_code_to_replace="",
                     suggestion_for_change="Re-run the review or inspect the model output manually.",
                     exact_code_replacement="",

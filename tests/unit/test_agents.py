@@ -7,6 +7,8 @@ from pydantic import ValidationError
 from agents.dependency import run_dependency
 from agents.persona import run_persona
 from agents.review import FileReviewOutput, ReviewItem, _parse_response, run_review
+from agents.synthesis import SynthesisOutput
+from agents.synthesis import _parse_response as _parse_synthesis_response
 
 
 class TestPersonaAgent:
@@ -159,6 +161,19 @@ class TestReviewAgent:
         assert isinstance(result, FileReviewOutput)
         assert result.filename == "src/test.py"
 
+    def test_parse_content_blocks_ignores_thinking(self, sample_review_json: str) -> None:
+        split_at = len(sample_review_json) // 2
+        content = [
+            {"type": "thinking", "thinking": "not JSON"},
+            {"type": "text", "text": sample_review_json[:split_at]},
+            {"type": "text", "text": sample_review_json[split_at:]},
+        ]
+
+        result = _parse_response(content, "src/test.py")
+
+        assert result.filename == "src/test.py"
+        assert len(result.reviews) == 1
+
     def test_parse_json_missing_filename(self) -> None:
 
         json_str = json.dumps(
@@ -267,3 +282,30 @@ class TestFileReviewOutput:
         md = output.to_markdown()
         assert "🟠" in md  # High severity emoji
         assert "auth.py" in md
+
+
+class TestSynthesisResponse:
+    def test_parse_content_blocks_ignores_thinking(self) -> None:
+        content = [
+            {"type": "thinking", "thinking": "not JSON"},
+            {
+                "type": "text",
+                "text": json.dumps(
+                    {
+                        "issues": [
+                            {
+                                "title": "Cross-file mismatch",
+                                "detail": "The caller and implementation disagree.",
+                                "files_involved": ["src/a.py", "src/b.py"],
+                                "critical_rate": "High",
+                            }
+                        ]
+                    }
+                ),
+            },
+        ]
+
+        result = _parse_synthesis_response(content)
+
+        assert isinstance(result, SynthesisOutput)
+        assert result.issues[0].title == "Cross-file mismatch"

@@ -8,6 +8,7 @@ from tenacity import before_sleep_log, retry, stop_after_attempt, wait_exponenti
 
 from config.settings import settings
 from providers.base import LLMProvider
+from providers.content import extract_text_content
 from providers.models import LiteLLMModel
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ class LiteLLMProvider(LLMProvider):
             api_base=settings.litellm_api_base,
             temperature=temperature,
             model=model,
+            model_kwargs={"reasoning": {"effort": "none"}},
         )
 
     @retry(
@@ -65,7 +67,7 @@ class LiteLLMProvider(LLMProvider):
         with _semaphore:
             msgs = self._build_messages(message, system_message)
             response = self._llm.invoke(msgs)
-            return str(response.content)
+            return extract_text_content(response.content)
 
     def chat_stream(self, message: str, system_message: str | None = None) -> None:
         _rate_limiter.acquire()

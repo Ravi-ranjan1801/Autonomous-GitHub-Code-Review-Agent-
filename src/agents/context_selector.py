@@ -3,6 +3,7 @@ import logging
 from pathlib import PurePosixPath
 
 from prompts.context_selector import CONTEXT_SELECTOR_PROMPT
+from providers.content import extract_text_content
 from providers.factory import LLMFactory
 from providers.models import LiteLLMModel
 
@@ -56,7 +57,7 @@ def run_context_selector(
 
     try:
         response = llm.chat(message=prompt)
-        text = response.strip()
+        text = extract_text_content(response).strip()
         if text.startswith("```"):
             lines = text.splitlines()
             text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])

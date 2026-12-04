@@ -7,6 +7,7 @@ from tenacity import before_sleep_log, retry, stop_after_attempt, wait_exponenti
 
 from config.settings import settings
 from providers.base import LLMProvider
+from providers.content import extract_text_content
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ class AzureProvider(LLMProvider):
     def chat(self, message: str, system_message: str | None = None) -> str:
         msgs = _build_messages(message, system_message)
         response = self._llm.invoke(msgs)
-        return str(response.content)
+        return extract_text_content(response.content)
 
     def chat_stream(self, message: str, system_message: str | None = None) -> None:
         msgs = _build_messages(message, system_message)

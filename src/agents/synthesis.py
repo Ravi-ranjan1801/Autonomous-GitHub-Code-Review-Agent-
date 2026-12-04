@@ -4,6 +4,7 @@ import logging
 from pydantic import BaseModel
 
 from prompts.synthesis import SYNTHESIS_PROMPT_TEMPLATE
+from providers.content import extract_text_content
 from providers.factory import LLMFactory
 from providers.models import LiteLLMModel
 
@@ -57,6 +58,14 @@ def _build_all_diffs(pr_files: list[dict]) -> str:
     return "\n".join(parts)
 
 
+def _parse_response(content: str | list[object]) -> SynthesisOutput:
+    text = extract_text_content(content).strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+    return SynthesisOutput.model_validate(json.loads(text))
+
+
 def run_synthesis(
     pr_files: list[dict],
     file_reviews: list[str],
@@ -80,12 +89,7 @@ def run_synthesis(
     response = llm.chat(prompt)
 
     try:
-        text = response.strip()
-        if text.startswith("```"):
-            lines = text.splitlines()
-            text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
-        data = json.loads(text)
-        return SynthesisOutput.model_validate(data)
+        return _parse_response(response)
     except Exception as exc:
         logger.warning("Failed to parse synthesis response: %s", exc)
         return SynthesisOutput(issues=[])
