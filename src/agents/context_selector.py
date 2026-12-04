@@ -46,7 +46,7 @@ def run_context_selector(
         logger.debug("context_selector: no tree candidates for %s", filename)
         return []
 
-    llm = LLMFactory.create(model=LiteLLMModel.CLAUDE_SONNET_4_6, temperature=0)
+    llm = LLMFactory.create(model=LiteLLMModel.OPENROUTER_FREE, temperature=0)
     prompt = CONTEXT_SELECTOR_PROMPT.format(
         filename=filename,
         diff=diff,

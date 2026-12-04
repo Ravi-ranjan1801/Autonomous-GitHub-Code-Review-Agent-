@@ -37,7 +37,7 @@ def run_persona(repo_name: str, owner: str, github_token: str) -> str:
         logger.warning("No project context found for %s/%s", owner, repo_name)
         project_context = "(No README.md or CLAUDE.md found — use repo name for context.)"
 
-    llm = LLMFactory.create(model=LiteLLMModel.CLAUDE_SONNET_4_6, temperature=1.0)
+    llm = LLMFactory.create(model=LiteLLMModel.OPENROUTER_FREE, temperature=1.0)
     prompt = PERSONA_SYSTEM_PROMPT.format(repo_name=repo_name, project_context=project_context)
     logger.info("Generating persona for repo: %s/%s", owner, repo_name)
     return llm.chat(prompt)

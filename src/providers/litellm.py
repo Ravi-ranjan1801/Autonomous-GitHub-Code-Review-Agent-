@@ -42,7 +42,7 @@ _semaphore = threading.Semaphore(settings.max_concurrent_llm_calls)
 
 
 class LiteLLMProvider(LLMProvider):
-    def __init__(self, model: LiteLLMModel = LiteLLMModel.CLAUDE_SONNET_4_6, temperature: float = 0.6):
+    def __init__(self, model: LiteLLMModel = LiteLLMModel.OPENROUTER_FREE, temperature: float = 0.6):
         if not settings.litellm_api_key:
             raise ValueError("LITELLM_API_KEY is not configured")
         if not settings.litellm_api_base:

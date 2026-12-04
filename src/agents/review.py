@@ -76,7 +76,7 @@ def run_review(
     pr_body: str = "",
 ) -> FileReviewOutput:
     """Review a single file diff and return structured review items."""
-    llm = LLMFactory.create(model=LiteLLMModel.GPT_5_4, temperature=1.0)
+    llm = LLMFactory.create(model=LiteLLMModel.OPENROUTER_FREE, temperature=1.0)
 
     user_prompt = REVIEW_PROMPT_TEMPLATE.format(
         filename=filename,

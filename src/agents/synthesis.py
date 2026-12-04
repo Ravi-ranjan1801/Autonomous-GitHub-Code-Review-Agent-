@@ -76,7 +76,7 @@ def run_synthesis(
         file_reviews=reviews_text or "(none)",
     )
 
-    llm = LLMFactory.create(model=LiteLLMModel.CLAUDE_SONNET_4_6, temperature=1.0)
+    llm = LLMFactory.create(model=LiteLLMModel.OPENROUTER_FREE, temperature=1.0)
     response = llm.chat(prompt)
 
     try:
