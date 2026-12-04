@@ -23,6 +23,23 @@ flowchart LR
 
 The worker indexes `README.md`, `CLAUDE.md`, and Markdown files below `docs/` at the PR head SHA. For each changed file, context selection combines relevant tree files with top-5 results from pgvector similarity and PostgreSQL full-text search. RAG is optional; when it is disabled or unavailable, tree-selected context remains available.
 
+## Demo / Live Preview
+
+![Pull request review demo](./docs/pr-review-demo.png)
+
+The screenshot shows the review workflow and inline findings. The live deployment uses AWS EC2 with Docker Compose; see the deployment guide below for setup. No public endpoint is included in this repository.
+
+## OpenRouter configuration
+
+The default LiteLLM-compatible provider can use OpenRouter. Add your own credentials to the local `.env` file; never commit them:
+
+```dotenv
+LITELLM_API_KEY=your-openrouter-api-key
+LITELLM_API_BASE=https://openrouter.ai/api/v1
+```
+
+RAG embeddings use the configured endpoint by default. Set `RAG_EMBEDDING_API_KEY`, `RAG_EMBEDDING_BASE_URL`, and `RAG_EMBEDDING_MODEL` only when you need to override the embedding configuration.
+
 ## Requirements
 
 - Python 3.12 or 3.13 and [`uv`](https://docs.astral.sh/uv/)
@@ -121,9 +138,11 @@ This repository does not currently contain a repeatable production review benchm
 
 For comparable results, record at least 30 representative PR runs with the model/provider, changed-file count, indexed chunk count, cache state, total duration, retrieval duration, token usage, and cost. Report p50/p95 latency and throughput alongside the test workload; do not compare runs with different providers or PR sizes as if they were equivalent.
 
-## AWS deployment and archival
+## AWS EC2 Docker deployment
 
-See the [AWS EC2 and S3 deployment guide](./aws/README.md) for a production deployment outline, IAM permissions, and boto3-based archival of host-collected logs and review artifacts.
+The deployment guide covers running the webhook API and worker with Docker Compose on EC2, setting up HTTPS and instance permissions, and keeping Redis and PostgreSQL private. It also documents optional S3 archival for host-collected logs and review artifacts.
+
+See the [AWS EC2 and S3 deployment guide](./aws/README.md) for the full setup.
 
 ## Repository layout
 
